@@ -70,6 +70,9 @@ _EPISODE_X_RE = re.compile(
     r"(?<![A-Za-z0-9])(\d{1,2})x(\d{2})(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
+_EPISODE_COMPACT_RE = re.compile(
+    r"(?<![A-Za-z0-9])([1-9])(\d{2})(?![A-Za-z0-9])",
+)
 
 
 @dataclass(frozen=True)
@@ -159,6 +162,13 @@ def extract_episode_id(filename: str) -> Optional[str]:
         season = int(match_x.group(1))
         ep = int(match_x.group(2))
         return f"S{season:02d}E{ep:02d}"
+
+    match_compact = _EPISODE_COMPACT_RE.search(filename)
+    if match_compact:
+        season = int(match_compact.group(1))
+        ep = int(match_compact.group(2))
+        if ep >= 1:
+            return f"S{season:02d}E{ep:02d}"
 
     return None
 

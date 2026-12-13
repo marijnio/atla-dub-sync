@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from unittest.mock import patch
 
-from src.media import EpisodePair
+from src.media import EpisodePair, extract_episode_id
 from src.qc import QCRow
 from src.sync_remux import build_parser
 from src.tui import BatchState, EpisodeStatus, TuiLogHandler, run_batch_with_state
@@ -101,3 +101,10 @@ def test_run_batch_with_state_handles_pass_review_skip_and_error(tmp_path: Path)
     assert state.problems[1].severity == "ERROR"
     assert state.problems[1].episode_id == "S01E03"
     assert (tmp_path / "qc_report.csv").exists()
+
+
+def test_extract_episode_id_supports_compact_numbering() -> None:
+    assert extract_episode_id("101 - The Boy in the Iceberg.mp4") == "S01E01"
+    assert extract_episode_id("215 - The Tales of Ba Sing Se (1080p x265).mkv") == "S02E15"
+    assert extract_episode_id("321 - Sozin's Comet Part 4.mp4") == "S03E21"
+    assert extract_episode_id("Avatar.1080p.x264.mkv") is None

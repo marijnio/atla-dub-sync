@@ -85,7 +85,7 @@ atla-dub-sync/
 └── README.md
 ```
 
-Episode pairing matches standardized episode tokens in filenames (such as `S01E01`, `s01e01`, `S01E01E02`, or `1x01`) across `input/remaster/` and `input/dub/`.
+Episode pairing matches standardized episode tokens in filenames (such as `S01E01`, `s01e01`, `S01E01E02`, `1x01`, or `101 - Title`) across `input/remaster/` and `input/dub/`.
 
 ---
 
