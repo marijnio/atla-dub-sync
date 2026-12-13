@@ -5,14 +5,17 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
 import numpy as np
 
 from src.alignment import SegmentAlignment, compute_rms_envelope
+from src.media import extract_video_still
 from src.reconstruct import SpliceRecord
 
 MIN_CONFIDENCE = 0.35
@@ -286,5 +289,96 @@ def generate_splice_plots(
         fig.savefig(out_path)
         plt.close(fig)
         created.append(out_path)
+
+    return created
+
+
+def _lookup_offset_ms(timestamp_sec: float, segments: list[SegmentAlignment]) -> float:
+    """Return the alignment offset (ms) for the segment covering timestamp_sec."""
+    if not segments:
+        return 0.0
+    for seg in segments:
+        if seg.start_sec <= timestamp_sec <= seg.end_sec:
+            return seg.offset_ms
+    closest = min(
+        segments,
+        key=lambda seg: min(abs(timestamp_sec - seg.start_sec), abs(timestamp_sec - seg.end_sec)),
+    )
+    return closest.offset_ms
+
+
+def sample_before_after_stills(
+    episode: str,
+    before_video_path: Path,
+    after_video_path: Path,
+    segments: list[SegmentAlignment],
+    duration_sec: float,
+    output_dir: Path,
+    num_samples: int = 3,
+    before_stream_index: Optional[int] = None,
+    after_stream_index: Optional[int] = None,
+    before_label: str = "Before (Dub Source)",
+    after_label: str = "After (Remaster)",
+) -> list[Path]:
+    """Sample matching before/after video stills and side-by-side comparison PNGs."""
+    if num_samples <= 0 or duration_sec <= 0.0:
+        return []
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if num_samples == 1:
+        timestamps = [0.5 * duration_sec]
+    else:
+        timestamps = [
+            float(t)
+            for t in np.linspace(0.12 * duration_sec, 0.88 * duration_sec, num_samples)
+        ]
+
+    created: list[Path] = []
+    for idx, rem_ts in enumerate(timestamps, start=1):
+        offset_ms = _lookup_offset_ms(rem_ts, segments)
+        dub_ts = max(0.0, rem_ts - offset_ms / 1000.0)
+
+        stem = f"{episode}_sample_{idx:02d}_{rem_ts:.1f}s"
+        before_png = output_dir / f"{stem}_before.png"
+        after_png = output_dir / f"{stem}_after.png"
+        compare_png = output_dir / f"{stem}_compare.png"
+
+        extract_video_still(
+            before_video_path,
+            dub_ts,
+            before_png,
+            video_stream_index=before_stream_index,
+        )
+        extract_video_still(
+            after_video_path,
+            rem_ts,
+            after_png,
+            video_stream_index=after_stream_index,
+        )
+
+        before_img = mpimg.imread(before_png)
+        after_img = mpimg.imread(after_png)
+        bh, bw = before_img.shape[:2]
+        ah, aw = after_img.shape[:2]
+
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5.5), dpi=130)
+        axes[0].imshow(before_img)
+        axes[0].set_title(f"{before_label} @ {dub_ts:.2f}s ({bw}x{bh})", fontsize=10)
+        axes[0].axis("off")
+
+        axes[1].imshow(after_img)
+        axes[1].set_title(f"{after_label} @ {rem_ts:.2f}s ({aw}x{ah})", fontsize=10)
+        axes[1].axis("off")
+
+        fig.suptitle(
+            f"{episode} | Sample #{idx} | Matched Offset: {offset_ms:+.1f} ms",
+            fontsize=11,
+            fontweight="bold",
+        )
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.savefig(compare_png)
+        plt.close(fig)
+
+        created.extend([before_png, after_png, compare_png])
 
     return created

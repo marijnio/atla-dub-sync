@@ -18,6 +18,7 @@
 input/
 output/
 qc_plots/
+stills/
 qc_report.csv
 
 # Python environments and build artifacts

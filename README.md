@@ -67,6 +67,7 @@ atla-dub-sync/
 │   └── dub/               # Place Dutch DVD/Netflix MP4/MKV/MKA files here (git-ignored)
 ├── output/                # Synced output MKVs written here (git-ignored)
 ├── qc_plots/              # ±10s splice waveform PNGs written here (git-ignored)
+├── stills/                # Sampled before/after video stills written here (git-ignored)
 ├── qc_report.csv          # Automated QC metrics for all processed episodes (git-ignored)
 ├── src/
 │   ├── __init__.py
@@ -114,6 +115,11 @@ atla-dub-sync --episode S01E01 --lang deu --output-lang de --track-name "German 
 **Explicit stream index override (if source files lack language tags):**
 ```bash
 atla-dub-sync --episode S01E01 --dub-stream-index 2 --remaster-stream-index 1
+```
+
+**Sample before/after comparison stills (writes `_before.png`, `_after.png`, and `_compare.png` to `stills/`):**
+```bash
+atla-dub-sync --episode S01E01 --dry-run --sample-stills 3
 ```
 
 ---

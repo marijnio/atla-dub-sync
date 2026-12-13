@@ -445,7 +445,8 @@ def test_end_to_end_cli_dry_run_and_remux(tmp_path: Path) -> None:
     assert qc_report.exists()
     assert len(list(qc_plots_dir.glob("S01E01_splice_*.png"))) == 1
 
-    # 2. Full remux run
+    # 2. Full remux run with before/after still sampling
+    stills_dir = tmp_path / "stills"
     rc_full = cli_main(
         [
             "--episode",
@@ -460,12 +461,24 @@ def test_end_to_end_cli_dry_run_and_remux(tmp_path: Path) -> None:
             str(qc_report),
             "--qc-plots-dir",
             str(qc_plots_dir),
+            "--sample-stills",
+            "2",
+            "--stills-dir",
+            str(stills_dir),
         ]
     )
     assert rc_full == 0
 
     out_mkv = output_dir / "S01E01.mkv"
     assert out_mkv.exists()
+
+    before_stills = sorted(stills_dir.glob("S01E01_sample_*_before.png"))
+    after_stills = sorted(stills_dir.glob("S01E01_sample_*_after.png"))
+    compare_stills = sorted(stills_dir.glob("S01E01_sample_*_compare.png"))
+    assert len(before_stills) == 2
+    assert len(after_stills) == 2
+    assert len(compare_stills) == 2
+    assert all(p.stat().st_size > 0 for p in before_stills + after_stills + compare_stills)
 
     # Verify mkvmerge output track structure and flags
     mkv_info = json.loads(subprocess.check_output(["mkvmerge", "-J", str(out_mkv)], text=True))

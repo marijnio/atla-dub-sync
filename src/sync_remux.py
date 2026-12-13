@@ -28,7 +28,7 @@ from src.media import (
     select_audio_stream,
     write_wav_float,
 )
-from src.qc import QCRow, build_qc_rows, generate_splice_plots, write_qc_report
+from src.qc import QCRow, build_qc_rows, generate_splice_plots, sample_before_after_stills, write_qc_report
 from src.reconstruct import SpliceRecord, reconstruct_audio
 
 logger = logging.getLogger("atla_dub_sync")
@@ -146,6 +146,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="Compute offsets and generate QC CSV + splice plots without encoding or writing final MKVs.",
+    )
+    parser.add_argument(
+        "--sample-stills",
+        nargs="?",
+        const=3,
+        default=0,
+        type=int,
+        help="Sample N before/after video stills per episode (default when flag is passed: 3).",
+    )
+    parser.add_argument(
+        "--stills-dir",
+        type=Path,
+        default=Path("stills"),
+        help="Directory for sampled before/after video stills (default: stills).",
     )
     parser.add_argument(
         "-v",
@@ -315,6 +329,29 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
             output_dir=args.qc_plots_dir,
         )
         logger.info("[%s] Generated %d QC splice plot(s) in %s", ep, len(plots), args.qc_plots_dir)
+
+        if args.sample_stills and args.sample_stills > 0:
+            if dub_info.video_streams and rem_info.video_streams:
+                output_mkv = args.output_dir / f"{ep}.mkv"
+                use_output = not args.dry_run and output_mkv.exists()
+                after_video = output_mkv if use_output else pair.remaster_path
+                after_stream_idx = None if use_output else rem_info.video_streams[0].index
+                stills = sample_before_after_stills(
+                    episode=ep,
+                    before_video_path=pair.dub_path,
+                    after_video_path=after_video,
+                    segments=alignment.segments,
+                    duration_sec=target_duration_sec,
+                    output_dir=args.stills_dir,
+                    num_samples=args.sample_stills,
+                    before_stream_index=dub_info.video_streams[0].index,
+                    after_stream_index=after_stream_idx,
+                    after_label="After (Output MKV)" if use_output else "After (Remaster)",
+                )
+                logger.info("[%s] Sampled %d still image(s) in %s", ep, len(stills), args.stills_dir)
+            else:
+                logger.warning("[%s] Skipping before/after stills: dub or remaster has no video stream.", ep)
+
         return qc_rows
 
 

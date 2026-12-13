@@ -332,6 +332,8 @@ def probe_media(path: Path) -> MediaInfo:
         dur = parse_stream_duration(st, fmt)
 
         if codec_type == "video":
+            if disposition.get("attached_pic", 0):
+                continue
             fps_raw = st.get("avg_frame_rate") or st.get("r_frame_rate") or "0/0"
             fps = _parse_rate(fps_raw)
             if fps <= 0.0 and st.get("r_frame_rate"):
@@ -620,3 +622,34 @@ def measure_post_mux_duration_delta_ms(
 
     dub_dur = target.duration_sec if target.duration_sec > 0.0 else muxed_info.duration_sec
     return (dub_dur - remaster_duration_sec) * 1000.0
+
+
+def extract_video_still(
+    media_path: Path,
+    timestamp_sec: float,
+    output_png: Path,
+    video_stream_index: Optional[int] = None,
+) -> Path:
+    """Extract a single video frame at timestamp_sec as a PNG still."""
+    output_png.parent.mkdir(parents=True, exist_ok=True)
+    ts = max(0.0, float(timestamp_sec))
+    stream_spec = f"0:{video_stream_index}" if video_stream_index is not None else "0:v:0"
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-v",
+        "error",
+        "-ss",
+        f"{ts:.3f}",
+        "-i",
+        str(media_path),
+        "-map",
+        stream_spec,
+        "-frames:v",
+        "1",
+        str(output_png),
+    ]
+    _run_subprocess(cmd)
+    if not output_png.exists():
+        raise RuntimeError(f"FFmpeg did not produce still image at {ts:.3f}s from {media_path}")
+    return output_png
