@@ -7,7 +7,7 @@ import logging
 import sys
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -162,6 +162,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory for sampled before/after video stills (default: stills).",
     )
     parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Skip episodes whose output MKV already exists in --output-dir (ignored with --dry-run).",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Launch the interactive terminal GUI showing batch progress and problematic episodes.",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -185,12 +195,22 @@ def _check_pal_ntsc_warning(rem_fps: float, dub_fps: float, episode_id: str) -> 
         )
 
 
-def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
+def process_episode(
+    pair: EpisodePair,
+    args: argparse.Namespace,
+    progress_callback: Optional[Callable[[str, str], None]] = None,
+) -> list[QCRow]:
     """Run full alignment, optional encoding/remuxing, and QC for one episode pair."""
     ep = pair.episode_id
+
+    def _report(stage: str) -> None:
+        if progress_callback is not None:
+            progress_callback(ep, stage)
+
     output_lang = args.output_lang or resolve_output_lang(args.lang)
     track_name = args.track_name or default_track_name(output_lang)
 
+    _report("Probing media")
     rem_info = probe_media(pair.remaster_path)
     dub_info = probe_media(pair.dub_path)
 
@@ -228,6 +248,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
         rem_mono_wav = tmp_dir / f"{ep}_remaster_{args.analysis_sr}.wav"
         dub_mono_wav = tmp_dir / f"{ep}_dub_{args.analysis_sr}.wav"
 
+        _report("Extracting audio")
         extract_mono_wav(pair.remaster_path, rem_mono_wav, rem_audio_stream.index, sample_rate=args.analysis_sr)
         extract_mono_wav(pair.dub_path, dub_mono_wav, dub_audio_stream.index, sample_rate=args.analysis_sr)
 
@@ -236,6 +257,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
         if sr_rem != sr_dub:
             raise RuntimeError(f"Sample rate mismatch after extraction: {sr_rem} vs {sr_dub}")
 
+        _report("Aligning segments")
         alignment: AlignmentResult = align_audio(
             rem_mono,
             dub_mono,
@@ -259,6 +281,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
                 seg.mid_act_jump_ms,
             )
 
+        _report("Reconstructing audio")
         synced_analysis, splices_analysis = reconstruct_audio(
             dub_mono,
             sr_dub,
@@ -286,6 +309,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
             reconstructed_wav = tmp_dir / f"{ep}_synced.wav"
             write_wav_float(reconstructed_wav, full_sr, synced_full)
 
+            _report("Encoding audio")
             channels = 1 if synced_full.ndim == 1 else synced_full.shape[1]
             ext = ".m4a" if args.codec == "aac" else ".ac3"
             encoded_audio = tmp_dir / f"{ep}_synced{ext}"
@@ -297,6 +321,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
                 channels=channels,
             )
 
+            _report("Remuxing MKV")
             output_mkv = args.output_dir / f"{ep}.mkv"
             remux_mkv(
                 remaster_path=pair.remaster_path,
@@ -312,6 +337,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
             )
             logger.info("[%s] Wrote %s (post-mux duration delta: %+.1f ms)", ep, output_mkv, duration_delta_ms)
 
+        _report("Running QC & plots")
         qc_rows = build_qc_rows(
             episode=ep,
             segments=alignment.segments,
@@ -332,6 +358,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
 
         if args.sample_stills and args.sample_stills > 0:
             if dub_info.video_streams and rem_info.video_streams:
+                _report("Sampling stills")
                 output_mkv = args.output_dir / f"{ep}.mkv"
                 use_output = not args.dry_run and output_mkv.exists()
                 after_video = output_mkv if use_output else pair.remaster_path
@@ -352,6 +379,7 @@ def process_episode(pair: EpisodePair, args: argparse.Namespace) -> list[QCRow]:
             else:
                 logger.warning("[%s] Skipping before/after stills: dub or remaster has no video stream.", ep)
 
+        _report("Done")
         return qc_rows
 
 
@@ -359,6 +387,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     """CLI entrypoint."""
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if getattr(args, "tui", False):
+        from src.tui import run_tui
+
+        return run_tui(args)
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -382,10 +415,15 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     all_rows: list[QCRow] = []
     for pair in pairs:
+        if getattr(args, "skip_existing", False) and not args.dry_run:
+            out_mkv = args.output_dir / f"{pair.episode_id}.mkv"
+            if out_mkv.exists():
+                logger.info("[%s] Skipping — output already exists: %s", pair.episode_id, out_mkv)
+                continue
         rows = process_episode(pair, args)
         all_rows.extend(rows)
 
-    write_qc_report(args.qc_report, all_rows, merge_existing=(args.episode is not None))
+    write_qc_report(args.qc_report, all_rows, merge_existing=(args.episode is not None or getattr(args, "skip_existing", False)))
 
     pass_count = sum(1 for r in all_rows if r.status == "PASS")
     review_count = sum(1 for r in all_rows if r.status == "REVIEW")

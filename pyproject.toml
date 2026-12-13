@@ -22,6 +22,7 @@ dev = [
 
 [project.scripts]
 atla-dub-sync = "src.sync_remux:main"
+atla-dub-sync-tui = "src.tui:main"
 
 [tool.setuptools.packages.find]
 include = ["src*"]

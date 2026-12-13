@@ -75,7 +75,8 @@ atla-dub-sync/
 │   ├── media.py           # Discovery, ffprobe inspection, extraction, encoding, mkvmerge
 │   ├── qc.py              # QC status evaluation, CSV writer, matplotlib splice plots
 │   ├── reconstruct.py     # Silence-minimum splicing (silence insertion / gap trimming)
-│   └── sync_remux.py      # CLI orchestrator
+│   ├── sync_remux.py      # CLI orchestrator
+│   └── tui.py             # Interactive curses terminal GUI for batch monitoring
 ├── tests/
 │   └── test_alignment.py  # Synthetic WAV & end-to-end FFmpeg/mkvmerge pytest suite
 ├── .gitignore
@@ -105,6 +106,15 @@ atla-dub-sync --episode S01E01
 **Batch-process all matched episode pairs in `input/remaster/` and `input/dub/`:**
 ```bash
 atla-dub-sync
+```
+
+**Launch the interactive Terminal GUI (recommended for large batches — shows live progress, ETA, and pinned `REVIEW`/`ERROR` problems):**
+```bash
+atla-dub-sync --tui
+# or:
+atla-dub-sync-tui
+# resume a large batch by skipping episodes whose output MKV already exists:
+atla-dub-sync --tui --skip-existing
 ```
 
 **Custom language, track name, or AC3 encoding:**
